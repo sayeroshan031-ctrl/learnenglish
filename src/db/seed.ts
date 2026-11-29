@@ -1,6 +1,6 @@
 import { db } from './db';
 import { createAutomaticBackup, ensurePeriodicAutomaticBackup } from '@/utils/backup';
-import { stableFlashcardId } from '@/utils/flashcards';
+import { flashcardBaseKey, flashcardMeaningKey, stableFlashcardId } from '@/utils/flashcards';
 import type { ArchivedContent, Flashcard } from '@/types';
 import { zeroLessons } from '@/data/zeroLessons';
 import { a1Lessons } from '@/data/a1Lessons';
@@ -68,12 +68,26 @@ async function seedOnce(): Promise<void> {
     ...b2FlashcardsB,
   ];
 
+  const baseCounts = new Map<string, number>();
+  const occurrenceCounts = new Map<string, number>();
+  for (const card of cardPacks) {
+    const baseKey = flashcardBaseKey(card);
+    baseCounts.set(baseKey, (baseCounts.get(baseKey) ?? 0) + 1);
+  }
+
   const flashcards: Flashcard[] = cardPacks.map((card) => {
+    const baseKey = flashcardBaseKey(card);
+    const meaningKey = flashcardMeaningKey(card);
+    const occurrence = (occurrenceCounts.get(meaningKey) ?? 0) + 1;
+    occurrenceCounts.set(meaningKey, occurrence);
     const content = { ...card } as Flashcard;
     delete content.id;
     delete content.userId;
     delete content.sm2;
-    return { ...content, id: stableFlashcardId(content) };
+    return {
+      ...content,
+      id: stableFlashcardId(content, occurrence, (baseCounts.get(baseKey) ?? 0) > 1),
+    };
   });
 
   const [lessonCount, cardCount] = await Promise.all([
