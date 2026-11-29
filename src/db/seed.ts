@@ -69,7 +69,10 @@ async function seedOnce(): Promise<void> {
   ];
 
   const flashcards: Flashcard[] = cardPacks.map((card) => {
-    const { id: _id, userId: _userId, sm2: _legacySchedule, ...content } = card as Flashcard;
+    const content = { ...card } as Flashcard;
+    delete content.id;
+    delete content.userId;
+    delete content.sm2;
     return { ...content, id: stableFlashcardId(content) };
   });
 
@@ -111,9 +114,17 @@ async function seedOnce(): Promise<void> {
 
     for (const old of oldCards) {
       const next = nextCardById.get(old.id);
-      const { id: _oldId, userId: _oldUserId, sm2: _oldSchedule, ...oldContent } = old as Flashcard;
-      if (!next || JSON.stringify(oldContent) !== JSON.stringify({ ...next, id: undefined })) {
-        const { id: _nextId, ...nextContent } = next ?? ({} as Flashcard);
+      const oldContent: Record<string, unknown> = { ...old };
+      delete oldContent.id;
+      delete oldContent.userId;
+      delete oldContent.sm2;
+      const nextContent: Record<string, unknown> | undefined = next ? { ...next } : undefined;
+      if (nextContent) {
+        delete nextContent.id;
+        delete nextContent.userId;
+        delete nextContent.sm2;
+      }
+      if (!next || JSON.stringify(oldContent) !== JSON.stringify(nextContent)) {
         archived.push({
           contentType: 'flashcard',
           contentId: old.id,
