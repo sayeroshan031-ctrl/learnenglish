@@ -5,11 +5,46 @@ import type {
   UserProgress,
   Mistake,
   Flashcard,
+  FlashcardProgress,
   WritingCheck,
   SpeakingAttempt,
   ChatHistory,
   Gamification,
+  ArchivedContent,
 } from '@/types';
+import { stableFlashcardId } from '@/utils/flashcards';
+
+export const DB_SCHEMA_VERSION = 2;
+
+export interface StoredAutomaticBackup {
+  id?: number;
+  createdAt: string;
+  reason: string;
+  data: string;
+}
+
+export interface MigrationRecord {
+  id?: number;
+  fromVersion: number;
+  toVersion: number;
+  appliedAt: string;
+}
+
+function captureAppStorage(): Record<string, string> {
+  const values: Record<string, string> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && (key === 'zaban-yar-store' || key.startsWith('zabanyar-') || key.startsWith('zaban-yar-'))) {
+        const value = localStorage.getItem(key);
+        if (value !== null) values[key] = value;
+      }
+    }
+  } catch {
+    // IndexedDB migration must still complete if localStorage is unavailable.
+  }
+  return values;
+}
 
 class ZabanYarDatabase extends Dexie {
   users!: Table<User>;
@@ -17,13 +52,18 @@ class ZabanYarDatabase extends Dexie {
   userProgress!: Table<UserProgress>;
   mistakes!: Table<Mistake>;
   flashcards!: Table<Flashcard>;
+  flashcardProgress!: Table<FlashcardProgress, [string, string]>;
   writingChecks!: Table<WritingCheck>;
   speakingAttempts!: Table<SpeakingAttempt>;
   chatHistory!: Table<ChatHistory>;
   gamification!: Table<Gamification>;
+  archivedContent!: Table<ArchivedContent, number>;
+  backups!: Table<StoredAutomaticBackup, number>;
+  migrationHistory!: Table<MigrationRecord, number>;
 
   constructor() {
     super('ZabanYarDB');
+
     this.version(1).stores({
       users: 'id, email',
       lessons: 'id, module, cefrLevel, order, *tags',
@@ -35,6 +75,90 @@ class ZabanYarDatabase extends Dexie {
       chatHistory: 'id, userId, scenario',
       gamification: 'userId',
     });
+
+    this.version(2)
+      .stores({
+        users: 'id, email',
+        lessons: 'id, module, cefrLevel, order, *tags',
+        userProgress: '[userId+lessonId], userId, lessonId, status',
+        mistakes: 'id, userId, lessonId, type, subType, isResolved, weight',
+        flashcards: 'id, deck, word',
+        flashcardProgress: '[userId+flashcardId], userId, flashcardId, nextReviewAt',
+        writingChecks: 'id, userId, createdAt',
+        speakingAttempts: 'id, userId, questionId',
+        chatHistory: 'id, userId, scenario',
+        gamification: 'userId',
+        archivedContent: '++id, contentType, contentId, archivedAt, contentVersion, [contentType+contentId]',
+        backups: '++id, createdAt, reason',
+        migrationHistory: '++id, fromVersion, toVersion, appliedAt',
+      })
+      .upgrade(async (tx) => {
+        const tableNames = [
+          'users',
+          'lessons',
+          'userProgress',
+          'mistakes',
+          'flashcards',
+          'writingChecks',
+          'speakingAttempts',
+          'chatHistory',
+          'gamification',
+        ];
+
+        const legacyTables: Record<string, unknown[]> = {};
+        for (const name of tableNames) {
+          legacyTables[name] = await tx.table(name).toArray();
+        }
+
+        // Preserve a complete pre-migration snapshot before transforming any rows.
+        const createdAt = new Date().toISOString();
+        await tx.table('backups').add({
+          createdAt,
+          reason: 'before-db-schema-v2-migration',
+          data: JSON.stringify({
+            version: 1,
+            dbSchemaVersion: 1,
+            exportedAt: createdAt,
+            tables: legacyTables,
+            localStorage: captureAppStorage(),
+          }),
+        });
+
+        const legacyCards = legacyTables.flashcards as Array<Record<string, unknown>>;
+        const catalog = new Map<string, Record<string, unknown>>();
+        const progress = new Map<string, Record<string, unknown>>();
+
+        for (const legacy of legacyCards) {
+          const deck = typeof legacy.deck === 'string' ? legacy.deck : 'Legacy';
+          const word = typeof legacy.word === 'string' ? legacy.word : String(legacy.id ?? 'unknown');
+          const pronunciation = typeof legacy.pronunciation === 'string' ? legacy.pronunciation : '';
+          const flashcardId = stableFlashcardId({ deck, word, pronunciation });
+          const { id: _legacyId, userId: legacyUserId, sm2: legacySm2, ...content } = legacy;
+          catalog.set(flashcardId, { ...content, id: flashcardId });
+
+          const userId = typeof legacyUserId === 'string' && legacyUserId ? legacyUserId : 'guest';
+          const schedule = legacySm2 && typeof legacySm2 === 'object'
+            ? legacySm2 as Record<string, unknown>
+            : { easeFactor: 2.5, interval: 0, repetition: 0, nextReviewAt: createdAt };
+          const key = `${userId}\u0000${flashcardId}`;
+          progress.set(key, {
+            userId,
+            flashcardId,
+            sm2: schedule,
+            updatedAt: createdAt,
+          });
+        }
+
+        await tx.table('flashcards').clear();
+        if (catalog.size) await tx.table('flashcards').bulkPut([...catalog.values()]);
+        if (progress.size) await tx.table('flashcardProgress').bulkPut([...progress.values()]);
+
+        await tx.table('migrationHistory').add({
+          fromVersion: 1,
+          toVersion: 2,
+          appliedAt: createdAt,
+        });
+      });
   }
 }
 
