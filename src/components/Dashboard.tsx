@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/db';
 import { useAppStore } from '@/store/useAppStore';
-import { exportBackup, importBackup } from '@/utils/backup';
+import { exportBackup, importBackup, previewBackup } from '@/utils/backup';
 import Reminders from './Reminders';
 
 function Dashboard() {
@@ -22,13 +22,29 @@ function Dashboard() {
   };
 
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
     try {
+      const preview = await previewBackup(file);
+      const summary = Object.entries(preview.counts)
+        .filter(([, count]) => count > 0)
+        .map(([name, count]) => `• ${name}: ${count}`)
+        .join('\n');
+      const legacyNote = preview.legacy
+        ? '\nاین فایل از قالب قدیمی است؛ زمان‌بندی فلش‌کارت‌ها به قالب جدید منتقل می‌شود. چون قالب قدیمی تنظیمات مرورگر را نداشت، پروفایل فعلی دستگاه حفظ می‌شود.'
+        : '';
+      const confirmed = window.confirm(
+        `بازیابی اطلاعات، داده‌های فعلی برنامه را با محتوای فایل جایگزین می‌کند.\n\nتاریخ فایل: ${preview.exportedAt}\n\n${summary}${legacyNote}\n\nپیش از بازیابی، از وضعیت فعلی یک پشتیبان خودکار ساخته می‌شود. ادامه می‌دهی؟`
+      );
+      if (!confirmed) return;
       await importBackup(file);
-      alert('بازیابی داده‌ها با موفقیت انجام شد!');
+      alert('بازیابی انجام شد. برنامه برای بارگذاری پروفایل و تنظیمات بازیابی‌شده دوباره باز می‌شود.');
+      window.location.reload();
     } catch (err) {
       alert('خطا در بازیابی: ' + (err as Error).message);
+    } finally {
+      input.value = '';
     }
   };
 
@@ -100,6 +116,9 @@ function Dashboard() {
             />
           </label>
         </div>
+        <p className="text-xs text-gray-500 mt-3">
+          پشتیبان خودکار محلی پیش از به‌روزرسانی محتوا و حداکثر هر هفت روز ساخته می‌شود و پنج نسخهٔ آخر نگه داشته می‌شود. برای انتقال بین دستگاه‌ها، فایل پشتیبان دستی را خارج از مرورگر نگه دار.
+        </p>
       </div>
 
       <div className="bg-blue-50 p-4 rounded-lg">

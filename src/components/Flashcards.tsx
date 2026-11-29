@@ -4,6 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '@/db/db';
 import { useAppStore } from '@/store/useAppStore';
 import { calculateSM2, getNextReviewDate } from '@/utils/sm2';
+import { defaultFlashcardSchedule } from '@/utils/flashcards';
 import { logActivity } from '@/utils/activity';
 import SpeakButton from './SpeakButton';
 
@@ -23,51 +24,55 @@ function Flashcards() {
   const [flipped, setFlipped] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const cards = useLiveQuery(
-    () => db.flashcards.where('userId').equals(userId).toArray(),
+  const cards = useLiveQuery(() => db.flashcards.orderBy('deck').toArray(), []);
+  const schedules = useLiveQuery(
+    () => db.flashcardProgress.where('userId').equals(userId).toArray(),
     [userId]
   );
 
   const now = Date.now();
-  const all = (cards ?? []).slice().sort((a, b) =>
-    a.sm2.nextReviewAt.localeCompare(b.sm2.nextReviewAt)
-  );
-  const dueCount = all.filter(
-    (c) => new Date(c.sm2.nextReviewAt).getTime() <= now
-  ).length;
+  const scheduleByCardId = new Map((schedules ?? []).map((item) => [item.flashcardId, item.sm2]));
+  const all = (cards ?? []).map((card) => ({
+    ...card,
+    sm2: scheduleByCardId.get(card.id) ?? defaultFlashcardSchedule(),
+  })).sort((a, b) => a.sm2.nextReviewAt.localeCompare(b.sm2.nextReviewAt));
 
+  const dueCount = all.filter((card) => new Date(card.sm2.nextReviewAt).getTime() <= now).length;
   const pool = all.filter(
-    (c) =>
-      !reviewedIds.includes(c.id) &&
-      (mode === 'all' || new Date(c.sm2.nextReviewAt).getTime() <= now)
+    (card) =>
+      !reviewedIds.includes(card.id) &&
+      (mode === 'all' || new Date(card.sm2.nextReviewAt).getTime() <= now)
   );
   const current = pool[0];
   const sessionTotal = reviewedIds.length + pool.length;
   const nextDueAt = all
-    .map((c) => c.sm2.nextReviewAt)
-    .filter((d) => new Date(d).getTime() > now)
+    .map((card) => card.sm2.nextReviewAt)
+    .filter((date) => new Date(date).getTime() > now)
     .sort()[0];
 
   const handleGrade = async (quality: number) => {
     if (!current || saving) return;
     setSaving(true);
     try {
-      const res = calculateSM2(
+      const result = calculateSM2(
         quality,
         current.sm2.repetition,
         current.sm2.easeFactor,
         current.sm2.interval
       );
-      await db.flashcards.update(current.id, {
+      await db.flashcardProgress.put({
+        userId,
+        flashcardId: current.id,
         sm2: {
-          easeFactor: res.easeFactor,
-          interval: res.interval,
-          repetition: res.repetition,
-          nextReviewAt: getNextReviewDate(res.interval),
+          easeFactor: result.easeFactor,
+          interval: result.interval,
+          repetition: result.repetition,
+          nextReviewAt: getNextReviewDate(result.interval),
         },
+        updatedAt: new Date().toISOString(),
       });
       logActivity('cards', 1);
-      setReviewedIds((prev) => [...prev, current.id]);
+      setReviewedIds((previous) => [...previous, current.id]);
       setFlipped(false);
     } finally {
       setSaving(false);
@@ -83,7 +88,7 @@ function Flashcards() {
         </Link>
       </div>
 
-      {cards === undefined ? (
+      {cards === undefined || schedules === undefined ? (
         <p className="text-gray-500">در حال بارگذاری…</p>
       ) : all.length === 0 ? (
         <p className="text-gray-500">هنوز فلش‌کارتی ثبت نشده است.</p>
@@ -129,15 +134,9 @@ function Flashcards() {
               </p>
 
               <div className="text-center py-6">
-                <p dir="ltr" className="text-4xl font-bold mb-2">
-                  {current.word}
-                </p>
-                <p dir="ltr" className="text-gray-500">
-                  {current.pronunciation}
-                </p>
-                <div className="mt-3">
-                  <SpeakButton text={current.word} />
-                </div>
+                <p dir="ltr" className="text-4xl font-bold mb-2">{current.word}</p>
+                <p dir="ltr" className="text-gray-500">{current.pronunciation}</p>
+                <div className="mt-3"><SpeakButton text={current.word} /></div>
               </div>
 
               {!flipped ? (
@@ -158,18 +157,16 @@ function Flashcards() {
                       <SpeakButton text={current.exampleSentence} />
                     </div>
                   </div>
-                  <p className="text-sm text-gray-500 mt-5 mb-2 text-center">
-                    چقدر بلد بودی؟
-                  </p>
+                  <p className="text-sm text-gray-500 mt-5 mb-2 text-center">چقدر بلد بودی؟</p>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                    {GRADES.map((g) => (
+                    {GRADES.map((grade) => (
                       <button
-                        key={g.quality}
-                        onClick={() => handleGrade(g.quality)}
+                        key={grade.quality}
+                        onClick={() => handleGrade(grade.quality)}
                         disabled={saving}
-                        className={`${g.className} text-white px-3 py-2 rounded disabled:opacity-50`}
+                        className={`${grade.className} text-white px-3 py-2 rounded disabled:opacity-50`}
                       >
-                        {g.label}
+                        {grade.label}
                       </button>
                     ))}
                   </div>
