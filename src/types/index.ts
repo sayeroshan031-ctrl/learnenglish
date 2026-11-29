@@ -99,9 +99,15 @@ export interface Mistake {
 // ==============================
 //  Flashcards (SM-2 / FSRS)
 // ==============================
+export interface FlashcardSchedule {
+  easeFactor: number;
+  interval: number; // days
+  repetition: number;
+  nextReviewAt: string;
+}
+
 export interface Flashcard {
   id: string;
-  userId: string;
   word: string;
   meaning: string;
   exampleSentence: string;
@@ -109,13 +115,9 @@ export interface Flashcard {
   audioBlob?: string;
   deck: string;
 
-  // SM-2 fields
-  sm2: {
-    easeFactor: number;
-    interval: number; // days
-    repetition: number;
-    nextReviewAt: string;
-  };
+  /** Legacy fields accepted only while importing old backups/migrating v1. */
+  userId?: string;
+  sm2?: FlashcardSchedule;
 
   // FSRS fields (optional future upgrade)
   fsrs?: {
@@ -128,6 +130,23 @@ export interface Flashcard {
     lapses: number;
     state: 'New' | 'Learning' | 'Review' | 'Relearning';
   };
+}
+
+export interface FlashcardProgress {
+  userId: string;
+  flashcardId: string;
+  sm2: FlashcardSchedule;
+  updatedAt: string;
+}
+
+export interface ArchivedContent {
+  id?: number;
+  contentType: 'lesson' | 'flashcard';
+  contentId: string;
+  content: unknown;
+  archivedAt: string;
+  contentVersion: number;
+  reason: string;
 }
 
 // ==============================
