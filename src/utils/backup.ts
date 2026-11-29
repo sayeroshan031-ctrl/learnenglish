@@ -104,7 +104,7 @@ export async function createAutomaticBackup(reason: string): Promise<void> {
   const saved = await db.backups.orderBy('createdAt').reverse().toArray();
   const expired = saved.slice(RETAIN_AUTOMATIC_BACKUPS);
   if (expired.length) {
-    await db.backups.bulkDelete(expired.map((item) => item.id!).filter(Number.isFinite));
+    await db.backups.bulkDelete(expired.flatMap((item) => item.id === undefined ? [] : [item.id]));
   }
 }
 
@@ -306,7 +306,8 @@ export async function importBackup(file: File): Promise<void> {
     [db.migrationHistory, backup.tables.migrationHistory],
   ] as const;
 
-  await db.transaction('rw', tableRows.map(([table]) => table), async () => {
+  const transactionTables = tableRows.map(([table]) => table) as any[];
+  await db.transaction('rw', transactionTables, async () => {
     for (const [table] of tableRows) await table.clear();
     for (const [table, rows] of tableRows) {
       if (rows.length) await table.bulkPut(rows as never[]);
