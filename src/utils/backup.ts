@@ -329,21 +329,30 @@ export async function importBackup(file: File): Promise<void> {
     }
   );
 
-  const previous = collectLocalStorage();
-  const restoredStorage = backup.localStorage ?? {};
-  try {
-    for (const key of Object.keys(previous)) localStorage.removeItem(key);
-    for (const [key, value] of Object.entries(restoredStorage)) localStorage.setItem(key, value);
-    if (!Object.prototype.hasOwnProperty.call(restoredStorage, 'zabanyar-content-version')) {
-      localStorage.setItem('zabanyar-content-version', String(backup.contentVersion));
-    }
-  } catch {
+  if (backup.localStorage) {
+    const previous = collectLocalStorage();
+    const restoredStorage = backup.localStorage;
     try {
-      for (const key of Object.keys(restoredStorage)) localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(previous)) localStorage.setItem(key, value);
+      for (const key of Object.keys(previous)) localStorage.removeItem(key);
+      for (const [key, value] of Object.entries(restoredStorage)) localStorage.setItem(key, value);
+      if (!Object.prototype.hasOwnProperty.call(restoredStorage, 'zabanyar-content-version')) {
+        localStorage.setItem('zabanyar-content-version', String(backup.contentVersion));
+      }
     } catch {
-      // Best effort rollback of browser preferences if storage quota/permissions block writes.
+      try {
+        for (const key of Object.keys(restoredStorage)) localStorage.removeItem(key);
+        for (const [key, value] of Object.entries(previous)) localStorage.setItem(key, value);
+      } catch {
+        // Best effort rollback of browser preferences if storage quota/permissions block writes.
+      }
+      throw new Error('داده‌های اصلی بازیابی شدند، اما تنظیمات محلی مرورگر بازیابی نشدند؛ صفحه را دوباره بارگذاری نکنید و فایل پشتیبان را نگه دارید.');
     }
-    throw new Error('داده‌های اصلی بازیابی شدند، اما تنظیمات محلی مرورگر بازیابی نشدند؛ صفحه را دوباره بارگذاری نکنید و فایل پشتیبان را نگه دارید.');
+  } else {
+    // Older v1 exports did not contain localStorage; do not erase the current profile/settings.
+    try {
+      localStorage.setItem('zabanyar-content-version', String(backup.contentVersion));
+    } catch {
+      // Keep the existing browser state if localStorage is unavailable.
+    }
   }
 }
