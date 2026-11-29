@@ -12,7 +12,7 @@ import type {
   Gamification,
   ArchivedContent,
 } from '@/types';
-import { stableFlashcardId } from '@/utils/flashcards';
+import { flashcardBaseKey, flashcardMeaningKey, stableFlashcardId } from '@/utils/flashcards';
 
 export const DB_SCHEMA_VERSION = 2;
 
@@ -127,23 +127,45 @@ class ZabanYarDatabase extends Dexie {
         const legacyCards = legacyTables.flashcards as Array<Record<string, unknown>>;
         const catalog = new Map<string, Record<string, unknown>>();
         const progress = new Map<string, Record<string, unknown>>();
+        const baseCounts = new Map<string, number>();
+        const occurrenceCounts = new Map<string, number>();
 
         for (const legacy of legacyCards) {
-          const deck = typeof legacy.deck === 'string' ? legacy.deck : 'Legacy';
-          const word = typeof legacy.word === 'string' ? legacy.word : String(legacy.id ?? 'unknown');
-          const pronunciation = typeof legacy.pronunciation === 'string' ? legacy.pronunciation : '';
-          const flashcardId = stableFlashcardId({ deck, word, pronunciation });
+          const identity = {
+            deck: typeof legacy.deck === 'string' ? legacy.deck : 'Legacy',
+            word: typeof legacy.word === 'string' ? legacy.word : String(legacy.id ?? 'unknown'),
+            pronunciation: typeof legacy.pronunciation === 'string' ? legacy.pronunciation : '',
+            meaning: typeof legacy.meaning === 'string' ? legacy.meaning : '',
+          };
+          const baseKey = flashcardBaseKey(identity);
+          baseCounts.set(baseKey, (baseCounts.get(baseKey) ?? 0) + 1);
+        }
+
+        for (const legacy of legacyCards) {
+          const identity = {
+            deck: typeof legacy.deck === 'string' ? legacy.deck : 'Legacy',
+            word: typeof legacy.word === 'string' ? legacy.word : String(legacy.id ?? 'unknown'),
+            pronunciation: typeof legacy.pronunciation === 'string' ? legacy.pronunciation : '',
+            meaning: typeof legacy.meaning === 'string' ? legacy.meaning : '',
+          };
+          const baseKey = flashcardBaseKey(identity);
+          const meaningKey = flashcardMeaningKey(identity);
+          const occurrence = (occurrenceCounts.get(meaningKey) ?? 0) + 1;
+          occurrenceCounts.set(meaningKey, occurrence);
+          const flashcardId = stableFlashcardId(identity, occurrence, (baseCounts.get(baseKey) ?? 0) > 1);
+
           const content = { ...legacy };
           delete content.id;
           delete content.userId;
           delete content.sm2;
           catalog.set(flashcardId, { ...content, id: flashcardId });
 
-          const userId = typeof legacyUserId === 'string' && legacyUserId ? legacyUserId : 'guest';
-          const schedule = legacySm2 && typeof legacySm2 === 'object'
-            ? legacySm2 as Record<string, unknown>
+          const userId = typeof legacy.userId === 'string' && legacy.userId ? legacy.userId : 'guest';
+          const legacySchedule = legacy.sm2;
+          const schedule = legacySchedule && typeof legacySchedule === 'object'
+            ? legacySchedule as Record<string, unknown>
             : { easeFactor: 2.5, interval: 0, repetition: 0, nextReviewAt: createdAt };
-          const key = `${userId}\u0000${flashcardId}`;
+          const key = `${userId}\\u0000${flashcardId}`;
           progress.set(key, {
             userId,
             flashcardId,
