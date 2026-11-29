@@ -156,7 +156,12 @@ async function parseBackupFile(file: File): Promise<BackupData> {
       const word = typeof row.word === 'string' ? row.word : String(row.id ?? 'unknown');
       const pronunciation = typeof row.pronunciation === 'string' ? row.pronunciation : '';
       const id = stableFlashcardId({ deck, word, pronunciation });
-      const { id: _oldId, userId: oldUserId, sm2: oldSchedule, ...content } = row;
+      const content = { ...row };
+      delete content.id;
+      const oldUserId = content.userId;
+      const oldSchedule = content.sm2;
+      delete content.userId;
+      delete content.sm2;
       catalog.set(id, { ...content, id });
       const userId = typeof oldUserId === 'string' && oldUserId ? oldUserId : 'guest';
       const schedule = oldSchedule && typeof oldSchedule === 'object'
