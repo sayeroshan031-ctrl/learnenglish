@@ -1,6 +1,6 @@
 import { db, DB_SCHEMA_VERSION } from '@/db/db';
 import type { Flashcard, FlashcardProgress } from '@/types';
-import { stableFlashcardId, defaultFlashcardSchedule } from '@/utils/flashcards';
+import { flashcardBaseKey, flashcardMeaningKey, stableFlashcardId, defaultFlashcardSchedule } from '@/utils/flashcards';
 
 const BACKUP_VERSION = 2;
 const APP_STORAGE_PREFIXES = ['zabanyar-', 'zaban-yar-'];
@@ -151,11 +151,26 @@ async function parseBackupFile(file: File): Promise<BackupData> {
   if (legacy) {
     const catalog = new Map<string, Record<string, unknown>>();
     const schedules = new Map<string, FlashcardProgress>();
-    for (const row of flashcardRows) {
-      const deck = typeof row.deck === 'string' ? row.deck : 'Legacy';
-      const word = typeof row.word === 'string' ? row.word : String(row.id ?? 'unknown');
-      const pronunciation = typeof row.pronunciation === 'string' ? row.pronunciation : '';
-      const id = stableFlashcardId({ deck, word, pronunciation });
+    const identities = flashcardRows.map((row) => ({
+      deck: typeof row.deck === 'string' ? row.deck : 'Legacy',
+      word: typeof row.word === 'string' ? row.word : String(row.id ?? 'unknown'),
+      pronunciation: typeof row.pronunciation === 'string' ? row.pronunciation : '',
+      meaning: typeof row.meaning === 'string' ? row.meaning : '',
+    }));
+    const baseCounts = new Map<string, number>();
+    const occurrenceCounts = new Map<string, number>();
+    for (const identity of identities) {
+      const key = flashcardBaseKey(identity);
+      baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
+    }
+    for (let index = 0; index < flashcardRows.length; index += 1) {
+      const row = flashcardRows[index];
+      const identity = identities[index];
+      const baseKey = flashcardBaseKey(identity);
+      const meaningKey = flashcardMeaningKey(identity);
+      const occurrence = (occurrenceCounts.get(meaningKey) ?? 0) + 1;
+      occurrenceCounts.set(meaningKey, occurrence);
+      const id = stableFlashcardId(identity, occurrence, (baseCounts.get(baseKey) ?? 0) > 1);
       const content = { ...row };
       delete content.id;
       const oldUserId = content.userId;
@@ -167,7 +182,7 @@ async function parseBackupFile(file: File): Promise<BackupData> {
       const schedule = oldSchedule && typeof oldSchedule === 'object'
         ? oldSchedule as Flashcard['sm2']
         : defaultFlashcardSchedule();
-      schedules.set(`${userId}\u0000${id}`, {
+      schedules.set(`${userId}\\u0000${id}`, {
         userId,
         flashcardId: id,
         sm2: schedule ?? defaultFlashcardSchedule(),
