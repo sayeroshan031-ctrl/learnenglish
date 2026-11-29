@@ -298,19 +298,21 @@ export async function importBackup(file: File): Promise<void> {
     }
   });
 
-  if (backup.localStorage) {
-    const previous = collectLocalStorage();
-    try {
-      for (const key of Object.keys(previous)) localStorage.removeItem(key);
-      for (const [key, value] of Object.entries(backup.localStorage)) localStorage.setItem(key, value);
-    } catch {
-      try {
-        for (const key of Object.keys(backup.localStorage)) localStorage.removeItem(key);
-        for (const [key, value] of Object.entries(previous)) localStorage.setItem(key, value);
-      } catch {
-        // Best effort rollback of browser preferences if storage quota/permissions block writes.
-      }
-      throw new Error('داده‌های اصلی بازیابی شدند، اما تنظیمات محلی مرورگر بازیابی نشدند؛ صفحه را دوباره بارگذاری نکنید و فایل پشتیبان را نگه دارید.');
+  const previous = collectLocalStorage();
+  const restoredStorage = backup.localStorage ?? {};
+  try {
+    for (const key of Object.keys(previous)) localStorage.removeItem(key);
+    for (const [key, value] of Object.entries(restoredStorage)) localStorage.setItem(key, value);
+    if (!Object.prototype.hasOwnProperty.call(restoredStorage, 'zabanyar-content-version')) {
+      localStorage.setItem('zabanyar-content-version', String(backup.contentVersion));
     }
+  } catch {
+    try {
+      for (const key of Object.keys(restoredStorage)) localStorage.removeItem(key);
+      for (const [key, value] of Object.entries(previous)) localStorage.setItem(key, value);
+    } catch {
+      // Best effort rollback of browser preferences if storage quota/permissions block writes.
+    }
+    throw new Error('داده‌های اصلی بازیابی شدند، اما تنظیمات محلی مرورگر بازیابی نشدند؛ صفحه را دوباره بارگذاری نکنید و فایل پشتیبان را نگه دارید.');
   }
 }
