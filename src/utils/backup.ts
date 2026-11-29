@@ -1,4 +1,5 @@
 import { db, DB_SCHEMA_VERSION } from '@/db/db';
+import type { Table } from 'dexie';
 import type { Flashcard, FlashcardProgress } from '@/types';
 import { flashcardBaseKey, flashcardMeaningKey, stableFlashcardId, defaultFlashcardSchedule } from '@/utils/flashcards';
 
@@ -115,6 +116,11 @@ export async function ensurePeriodicAutomaticBackup(): Promise<void> {
   }
 }
 
+async function replaceTable<T>(table: Table<T, any>, rows: unknown[]): Promise<void> {
+  await table.clear();
+  if (rows.length) await table.bulkPut(rows as T[]);
+}
+
 function assertRecordArray(value: unknown, name: string): asserts value is Record<string, unknown>[] {
   if (!Array.isArray(value) || value.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
     throw new Error(`Invalid backup: "${name}" must be an array of records.`);
@@ -190,7 +196,7 @@ async function parseBackupFile(file: File): Promise<BackupData> {
       });
     }
     flashcards = [...catalog.values()];
-    flashcardProgress = [...schedules.values()];
+    flashcardProgress = [...schedules.values()] as unknown as Record<string, unknown>[];
   } else {
     assertRecordArray(rawTables.flashcardProgress, 'flashcardProgress');
     flashcards = flashcardRows;
@@ -218,23 +224,23 @@ async function parseBackupFile(file: File): Promise<BackupData> {
     migrationHistory: rawTables.migrationHistory,
   };
 
-  for (const row of tables.users) {
+  for (const row of tables.users as Record<string, unknown>[]) {
     if (typeof row.id !== 'string') throw new Error('Invalid backup: a user record has no id.');
   }
-  for (const row of tables.lessons) {
+  for (const row of tables.lessons as Record<string, unknown>[]) {
     if (typeof row.id !== 'string') throw new Error('Invalid backup: a lesson record has no id.');
   }
-  for (const row of tables.userProgress) {
+  for (const row of tables.userProgress as Record<string, unknown>[]) {
     if (typeof row.userId !== 'string' || typeof row.lessonId !== 'string') {
       throw new Error('Invalid backup: a lesson-progress record is incomplete.');
     }
   }
-  for (const row of tables.flashcards) {
+  for (const row of tables.flashcards as Record<string, unknown>[]) {
     if (typeof row.id !== 'string' || typeof row.word !== 'string' || typeof row.deck !== 'string') {
       throw new Error('Invalid backup: a flashcard record is incomplete.');
     }
   }
-  for (const row of tables.flashcardProgress) {
+  for (const row of tables.flashcardProgress as Record<string, unknown>[]) {
     if (typeof row.userId !== 'string' || typeof row.flashcardId !== 'string') {
       throw new Error('Invalid backup: a flashcard-progress record is incomplete.');
     }
@@ -291,28 +297,37 @@ export async function importBackup(file: File): Promise<void> {
   const backup = await parseBackupFile(file);
   await createAutomaticBackup('before-manual-restore');
 
-  const tableRows = [
-    [db.users, backup.tables.users],
-    [db.lessons, backup.tables.lessons],
-    [db.userProgress, backup.tables.userProgress],
-    [db.mistakes, backup.tables.mistakes],
-    [db.flashcards, backup.tables.flashcards],
-    [db.flashcardProgress, backup.tables.flashcardProgress],
-    [db.writingChecks, backup.tables.writingChecks],
-    [db.speakingAttempts, backup.tables.speakingAttempts],
-    [db.chatHistory, backup.tables.chatHistory],
-    [db.gamification, backup.tables.gamification],
-    [db.archivedContent, backup.tables.archivedContent],
-    [db.migrationHistory, backup.tables.migrationHistory],
-  ] as const;
-
-  const transactionTables = tableRows.map(([table]) => table) as any[];
-  await db.transaction('rw', transactionTables, async () => {
-    for (const [table] of tableRows) await table.clear();
-    for (const [table, rows] of tableRows) {
-      if (rows.length) await table.bulkPut(rows as never[]);
+  await db.transaction(
+    'rw',
+    [
+      db.users,
+      db.lessons,
+      db.userProgress,
+      db.mistakes,
+      db.flashcards,
+      db.flashcardProgress,
+      db.writingChecks,
+      db.speakingAttempts,
+      db.chatHistory,
+      db.gamification,
+      db.archivedContent,
+      db.migrationHistory,
+    ],
+    async () => {
+      await replaceTable(db.users, backup.tables.users);
+      await replaceTable(db.lessons, backup.tables.lessons);
+      await replaceTable(db.userProgress, backup.tables.userProgress);
+      await replaceTable(db.mistakes, backup.tables.mistakes);
+      await replaceTable(db.flashcards, backup.tables.flashcards);
+      await replaceTable(db.flashcardProgress, backup.tables.flashcardProgress);
+      await replaceTable(db.writingChecks, backup.tables.writingChecks);
+      await replaceTable(db.speakingAttempts, backup.tables.speakingAttempts);
+      await replaceTable(db.chatHistory, backup.tables.chatHistory);
+      await replaceTable(db.gamification, backup.tables.gamification);
+      await replaceTable(db.archivedContent, backup.tables.archivedContent);
+      await replaceTable(db.migrationHistory, backup.tables.migrationHistory);
     }
-  });
+  );
 
   const previous = collectLocalStorage();
   const restoredStorage = backup.localStorage ?? {};
