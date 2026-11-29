@@ -1,4 +1,7 @@
 import { db } from './db';
+import { createAutomaticBackup, ensurePeriodicAutomaticBackup } from '@/utils/backup';
+import { stableFlashcardId } from '@/utils/flashcards';
+import type { ArchivedContent, Flashcard } from '@/types';
 import { zeroLessons } from '@/data/zeroLessons';
 import { a1Lessons } from '@/data/a1Lessons';
 import { a1Lessons2 } from '@/data/a1Lessons2';
@@ -22,11 +25,7 @@ import { b1FlashcardsB } from '@/data/b1FlashcardsB';
 import { b2FlashcardsA } from '@/data/b2FlashcardsA';
 import { b2FlashcardsB } from '@/data/b2FlashcardsB';
 
-/**
- * Content versioning: when CONTENT_VERSION increases, bundled content
- * (lessons + flashcards) is replaced and lesson progress is reset,
- * because progress refers to the old content. User profiles are kept.
- */
+/** Content pack version is independent from the Dexie schema version. */
 export const CONTENT_VERSION = 9;
 const VERSION_KEY = 'zabanyar-content-version';
 
@@ -38,31 +37,124 @@ function storedVersion(): number {
   }
 }
 
-/**
- * Seed the database with the bundled content pack for the given user.
- */
-export async function seedDatabase(userId: string): Promise<void> {
-  const lessonCount = await db.lessons.count();
-  if (storedVersion() >= CONTENT_VERSION && lessonCount > 0) return;
+let seedTask: Promise<void> | null = null;
 
-  await db.transaction('rw', db.lessons, db.flashcards, db.userProgress, async () => {
-    await db.lessons.clear();
-    await db.flashcards.clear();
-    await db.userProgress.clear();
+async function seedOnce(): Promise<void> {
+  const lessons = [
+    ...zeroLessons,
+    ...a1Lessons,
+    ...a1Lessons2,
+    ...a1Lessons3,
+    ...a1Lessons4,
+    ...a2LessonsA,
+    ...a2LessonsB,
+    ...b1LessonsA,
+    ...b1LessonsB,
+    ...b2LessonsA,
+    ...b2LessonsB,
+  ];
 
-    await db.lessons.bulkAdd([...zeroLessons, ...a1Lessons, ...a1Lessons2, ...a1Lessons3, ...a1Lessons4, ...a2LessonsA, ...a2LessonsB, ...b1LessonsA, ...b1LessonsB, ...b2LessonsA, ...b2LessonsB]);
+  const cardPacks = [
+    ...zeroFlashcards,
+    ...a1Flashcards,
+    ...a1Flashcards2,
+    ...a1Flashcards3,
+    ...a1Flashcards4,
+    ...a2FlashcardsA,
+    ...a2FlashcardsB,
+    ...b1FlashcardsA,
+    ...b1FlashcardsB,
+    ...b2FlashcardsA,
+    ...b2FlashcardsB,
+  ];
 
-    const flashcards = [...zeroFlashcards, ...a1Flashcards, ...a1Flashcards2, ...a1Flashcards3, ...a1Flashcards4, ...a2FlashcardsA, ...a2FlashcardsB, ...b1FlashcardsA, ...b1FlashcardsB, ...b2FlashcardsA, ...b2FlashcardsB].map((fc) => ({
-      ...fc,
-      id: crypto.randomUUID(),
-      userId,
-    }));
-    await db.flashcards.bulkAdd(flashcards);
+  const flashcards: Flashcard[] = cardPacks.map((card) => {
+    const { id: _id, userId: _userId, sm2: _legacySchedule, ...content } = card as Flashcard;
+    return { ...content, id: stableFlashcardId(content) };
   });
 
-  try {
-    localStorage.setItem(VERSION_KEY, String(CONTENT_VERSION));
-  } catch {
-    // storage unavailable; seeding will simply re-run next launch
+  const [lessonCount, cardCount] = await Promise.all([
+    db.lessons.count(),
+    db.flashcards.count(),
+  ]);
+  const currentVersion = storedVersion();
+  const needsSeed = currentVersion < CONTENT_VERSION || lessonCount === 0 || cardCount === 0;
+
+  if (needsSeed && (lessonCount > 0 || cardCount > 0)) {
+    await createAutomaticBackup('before-content-update');
   }
+
+  if (needsSeed) {
+    const [oldLessons, oldCards] = await Promise.all([
+      db.lessons.toArray(),
+      db.flashcards.toArray(),
+    ]);
+    const nextLessonById = new Map(lessons.map((item) => [item.id, item]));
+    const nextCardById = new Map(flashcards.map((item) => [item.id, item]));
+
+    const archived: ArchivedContent[] = [];
+    const archivedAt = new Date().toISOString();
+
+    for (const old of oldLessons) {
+      const next = nextLessonById.get(old.id);
+      if (!next || JSON.stringify(old) !== JSON.stringify(next)) {
+        archived.push({
+          contentType: 'lesson',
+          contentId: old.id,
+          content: old,
+          archivedAt,
+          contentVersion: CONTENT_VERSION,
+          reason: next ? 'lesson-content-revised' : 'lesson-removed-from-current-pack',
+        });
+      }
+    }
+
+    for (const old of oldCards) {
+      const next = nextCardById.get(old.id);
+      const { id: _oldId, userId: _oldUserId, sm2: _oldSchedule, ...oldContent } = old as Flashcard;
+      if (!next || JSON.stringify(oldContent) !== JSON.stringify({ ...next, id: undefined })) {
+        const { id: _nextId, ...nextContent } = next ?? ({} as Flashcard);
+        archived.push({
+          contentType: 'flashcard',
+          contentId: old.id,
+          content: old,
+          archivedAt,
+          contentVersion: CONTENT_VERSION,
+          reason: next ? 'flashcard-content-revised' : 'flashcard-removed-from-current-pack',
+        });
+      }
+    }
+
+    const nextLessonIds = new Set(lessons.map((item) => item.id));
+    const nextCardIds = new Set(flashcards.map((item) => item.id));
+
+    await db.transaction('rw', db.lessons, db.flashcards, db.archivedContent, async () => {
+      if (archived.length) await db.archivedContent.bulkAdd(archived);
+      await db.lessons.bulkPut(lessons);
+      await db.flashcards.bulkPut(flashcards);
+      const removedLessons = oldLessons.filter((item) => !nextLessonIds.has(item.id)).map((item) => item.id);
+      const removedCards = oldCards.filter((item) => !nextCardIds.has(item.id)).map((item) => item.id);
+      if (removedLessons.length) await db.lessons.bulkDelete(removedLessons);
+      if (removedCards.length) await db.flashcards.bulkDelete(removedCards);
+    });
+
+    try {
+      localStorage.setItem(VERSION_KEY, String(CONTENT_VERSION));
+    } catch {
+      // If localStorage is unavailable, the next launch safely repeats idempotent upserts.
+    }
+  }
+
+  await ensurePeriodicAutomaticBackup();
+}
+
+/** Idempotent and serialized; React StrictMode cannot start overlapping seed runs. */
+export function seedDatabase(): Promise<void> {
+  if (!seedTask) {
+    seedTask = seedOnce().catch((error) => {
+      seedTask = null;
+      throw error;
+    });
+  }
+  return seedTask;
 }
