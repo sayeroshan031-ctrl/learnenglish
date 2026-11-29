@@ -133,7 +133,10 @@ class ZabanYarDatabase extends Dexie {
           const word = typeof legacy.word === 'string' ? legacy.word : String(legacy.id ?? 'unknown');
           const pronunciation = typeof legacy.pronunciation === 'string' ? legacy.pronunciation : '';
           const flashcardId = stableFlashcardId({ deck, word, pronunciation });
-          const { id: _legacyId, userId: legacyUserId, sm2: legacySm2, ...content } = legacy;
+          const content = { ...legacy };
+          delete content.id;
+          delete content.userId;
+          delete content.sm2;
           catalog.set(flashcardId, { ...content, id: flashcardId });
 
           const userId = typeof legacyUserId === 'string' && legacyUserId ? legacyUserId : 'guest';
