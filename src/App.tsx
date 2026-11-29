@@ -15,7 +15,7 @@ function App() {
   const location = useLocation()
 
   useEffect(() => {
-    seedDatabase('guest').catch(console.error)
+    seedDatabase().catch(console.error)
     initReminders().catch(console.error)
   }, [])
 
