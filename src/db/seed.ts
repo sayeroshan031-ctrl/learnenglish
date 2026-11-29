@@ -80,14 +80,15 @@ async function seedOnce(): Promise<void> {
     const meaningKey = flashcardMeaningKey(card);
     const occurrence = (occurrenceCounts.get(meaningKey) ?? 0) + 1;
     occurrenceCounts.set(meaningKey, occurrence);
-    const content = { ...card } as Flashcard;
+    const content: Record<string, unknown> = { ...card };
     delete content.id;
     delete content.userId;
     delete content.sm2;
+    const identity = content as { deck: string; word: string; pronunciation?: string; meaning?: string };
     return {
       ...content,
-      id: stableFlashcardId(content, occurrence, (baseCounts.get(baseKey) ?? 0) > 1),
-    };
+      id: stableFlashcardId(identity, occurrence, (baseCounts.get(baseKey) ?? 0) > 1),
+    } as Flashcard;
   });
 
   const [lessonCount, cardCount] = await Promise.all([
