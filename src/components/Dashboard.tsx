@@ -30,12 +30,12 @@ function Dashboard() {
       const summary = Object.entries(preview.counts)
         .filter(([, count]) => count > 0)
         .map(([name, count]) => `• ${name}: ${count}`)
-        .join('\\n');
+        .join('\n');
       const legacyNote = preview.legacy
-        ? '\\nاین فایل از قالب قدیمی است؛ زمان‌بندی فلش‌کارت‌ها به قالب جدید منتقل می‌شود.'
+        ? '\nاین فایل از قالب قدیمی است؛ زمان‌بندی فلش‌کارت‌ها به قالب جدید منتقل می‌شود.'
         : '';
       const confirmed = window.confirm(
-        `بازیابی اطلاعات، داده‌های فعلی برنامه را با محتوای فایل جایگزین می‌کند.\\n\\nتاریخ فایل: ${preview.exportedAt}\\n\\n${summary}${legacyNote}\\n\\nپیش از بازیابی، از وضعیت فعلی یک پشتیبان خودکار ساخته می‌شود. ادامه می‌دهی؟`
+        `بازیابی اطلاعات، داده‌های فعلی برنامه را با محتوای فایل جایگزین می‌کند.\n\nتاریخ فایل: ${preview.exportedAt}\n\n${summary}${legacyNote}\n\nپیش از بازیابی، از وضعیت فعلی یک پشتیبان خودکار ساخته می‌شود. ادامه می‌دهی؟`
       );
       if (!confirmed) return;
       await importBackup(file);
