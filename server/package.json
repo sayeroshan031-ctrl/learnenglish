@@ -1,0 +1,23 @@
+{
+  "name": "zaban-yar-paid-login-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Portable Node.js backend for Zaban-Yar paid login (ZarinPal gateway). Independent from the static frontend build.",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "smoke": "node scripts/smoke-test.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.0.1",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
