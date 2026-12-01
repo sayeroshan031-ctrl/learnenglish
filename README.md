@@ -31,6 +31,21 @@ npm run build    # ساخت نسخهٔ انتشار (در پوشهٔ dist، هم
 
 انتشار روی GitHub Pages با هر Push روی شاخهٔ `main` به‌صورت خودکار انجام می‌شود (`.github/workflows/static.yml`).
 
+## 💳 ورود پولی با زرین‌پال (اختیاری) | Paid login with ZarinPal (optional)
+
+**فارسی —** این قابلیت با پرچم `VITE_PAID_LOGIN` روشن می‌شود. اگر این متغیر تنظیم نشود (حالت فعلی)، برنامه دقیقاً مثل قبل بدون ورود کار می‌کند. وقتی روشن باشد: کاربر با موبایل و رمز ثبت‌نام می‌کند، ورود فقط بعد از پرداخت موفق از درگاه زرین‌پال ممکن است، صفحهٔ پرداخت قیمت را از سرور می‌خواند و مدیر در مسیر `/admin` قیمت (تومان) را تعیین و فهرست کاربران و کدهای پیگیری را می‌بیند. داده‌های محلی (IndexedDB، آنبوردینگ، پیشرفت، فلش‌کارت‌ها) بعد از ورود دست‌نخورده می‌مانند و توکن ورود (`learnenglish-paid-auth-token`) در فایل پشتیبان صادر نمی‌شود.
+
+بک‌اند در پوشهٔ [`server/`](server/README.md) است (Node.js + Express، بدون Firebase) و روی هر میزبان Node مثل لیارا یا با Docker اجرا می‌شود. متغیرها، تست sandbox، رفتن به حالت واقعی و استقرار در [server/README.md](server/README.md) توضیح داده شده‌اند.
+
+**روشن‌کردن در نسخهٔ GitHub Pages:** در Settings ← Secrets and variables ← Actions ← **Variables** دو متغیر مخزن بسازید: `VITE_PAID_LOGIN=true` و `VITE_API_URL=https://<آدرس-سرور>`؛ سپس workflow «Deploy Vite build to Pages» را دوباره اجرا کنید. برای خاموش‌کردن، `VITE_PAID_LOGIN` را پاک کنید و دوباره منتشر کنید.
+
+**English —** Controlled by the build-time flag `VITE_PAID_LOGIN`. When it is unset (today's deployment) the app behaves exactly as before. When it is `true`, users register with an Iranian mobile number and password, can only log in after a verified ZarinPal payment, and the admin sets the price (Toman) and sees users at `/admin`. Local IndexedDB data is never touched by login/logout, and the auth token key is outside the backup's app-key prefixes, so it is never exported. The backend lives in [`server/`](server/README.md) (Node.js + Express, JSON-file storage, Dockerfile, Liara example); env vars, sandbox testing, going live and deployment are documented there. To enable it on GitHub Pages, add repository **variables** `VITE_PAID_LOGIN=true` and `VITE_API_URL=https://<your-server>` (Settings → Secrets and variables → Actions → Variables) and re-run the Pages workflow; `static.yml` only passes these through and they are empty by default.
+
+| Frontend env | Meaning |
+|---|---|
+| `VITE_PAID_LOGIN` | `true` turns the gate on; anything else/unset = off |
+| `VITE_API_URL` | Base URL of the server, e.g. `https://zabanyar-api.liara.run` |
+
 ## 🗂️ ساختار پروژه
 
 ```
@@ -40,6 +55,8 @@ src/
   store/        استور Zustand (کاربر فعلی و وضعیت آنبوردینگ)
   utils/        الگوریتم SM-2، پشتیبان‌گیری و برچسب‌های فارسی
   types/        تایپ‌های TypeScript
+  paid/         ورود پولی اختیاری (فقط با VITE_PAID_LOGIN=true)
+server/         بک‌اند Node.js ورود و پرداخت زرین‌پال (جدا از build فرانت)
 ```
 
 ## 📌 وضعیت

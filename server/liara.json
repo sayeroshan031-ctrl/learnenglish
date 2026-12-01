@@ -1,0 +1,10 @@
+{
+  "port": 3000,
+  "node": {
+    "version": "20",
+    "timezone": "Asia/Tehran"
+  },
+  "disks": [
+    { "name": "data", "mountTo": "data" }
+  ]
+}
